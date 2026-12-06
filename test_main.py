@@ -114,3 +114,14 @@ def test_text_turn_and_config_status(monkeypatch, tmp_path):
     assert r.json()["transcript"] == "hello world"
     assert r.json()["reply"] == "You said: hello world"
     assert r.json()["latency_ms"]["stt"] == 0
+
+
+def test_vercel_readonly_config_is_blocked(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    status = client.get("/api/status")
+    assert status.status_code == 200
+    assert status.json()["config_writable"] is False
+
+    res = client.post("/api/config", json={"api_key": "gsk_should_block"})
+    assert res.status_code == 403
+    assert "read-only" in res.json()["detail"].lower()

@@ -654,7 +654,7 @@ textarea.input {
   <section id="setupBanner" class="banner hidden" aria-live="polite">
     <div class="banner-copy">
       <strong>Groq API key required for voice &amp; chat</strong>
-      <span>Paste your <code>GROQ_API_KEY</code> below (saved locally to <code>.env</code>) or edit <code>.env</code> directly.</span>
+      <span id="bannerHint">Paste your <code>GROQ_API_KEY</code> below (saved locally to <code>.env</code>) or edit <code>.env</code> directly.</span>
     </div>
     <form id="bannerKeyForm" class="banner-form">
       <input id="bannerKeyInput" class="input" type="password" placeholder="gsk_..." autocomplete="off" required>
@@ -664,7 +664,7 @@ textarea.input {
 
   <section id="settingsPanel" class="settings hidden">
     <div class="settings-grid">
-      <div class="field">
+      <div id="cfgKeyField" class="field">
         <label for="cfgKey">Groq API Key</label>
         <input id="cfgKey" class="input" type="password" placeholder="gsk_... (leave blank to keep current)" autocomplete="off">
       </div>
@@ -804,6 +804,8 @@ let rec = null, chunks = [], history = [], turns = [];
 let recStream = null, audioCtx = null, meterRaf = null, timerId = null, recStartedAt = 0;
 let currentAudio = null, currentPlayBtn = null;
 let emptyTemplate = el('empty').cloneNode(true);
+let serverStatus = { api_key_configured: false, config_writable: true };
+let sessionPrefs = { stt_model: '', llm_model: '', tts_voice: '' };
 
 for (let i = 0; i < 24; i++) {
   meterBars.appendChild(document.createElement('span'));
@@ -813,7 +815,10 @@ const ext = t => t.includes('mp4') ? 'mp4' : t.includes('ogg') ? 'ogg' : 'webm';
 
 function showError(message, statusCode = 0) {
   errorText.textContent = message;
-  errorFixKeyBtn.classList.toggle('hidden', statusCode !== 401);
+  errorFixKeyBtn.classList.toggle(
+    'hidden',
+    !(statusCode === 401 && serverStatus.config_writable !== false)
+  );
   errorBar.classList.remove('hidden');
 }
 
@@ -857,18 +862,30 @@ async function parseResponse(res) {
 }
 
 function applyStatus(status) {
+  serverStatus = status;
   const ok = Boolean(status.api_key_configured);
+  const writable = status.config_writable !== false;
+
   keyPill.className = 'pill ' + (ok ? 'ok' : 'warn');
   keyPillText.textContent = ok ? 'API Key Ready' : 'API Key Missing';
   setupBanner.classList.toggle('hidden', ok);
+  el('bannerKeyForm').classList.toggle('hidden', !writable);
+  el('cfgKeyField').classList.toggle('hidden', !writable);
+  el('bannerHint').textContent = writable
+    ? 'Paste your GROQ_API_KEY below (saved locally to .env) or edit .env directly.'
+    : 'Add GROQ_API_KEY in Vercel Project Settings -> Environment Variables and redeploy.';
 
-  el('lblStt').textContent = status.stt_model;
-  el('lblLlm').textContent = status.llm_model;
-  el('lblTts').textContent = status.tts_voice;
+  const activeStt = sessionPrefs.stt_model || status.stt_model;
+  const activeLlm = sessionPrefs.llm_model || status.llm_model;
+  const activeTts = sessionPrefs.tts_voice || status.tts_voice;
 
-  el('cfgStt').value = status.stt_model;
-  el('cfgLlm').value = status.llm_model;
-  el('cfgTts').value = status.tts_voice;
+  el('lblStt').textContent = activeStt;
+  el('lblLlm').textContent = activeLlm;
+  el('lblTts').textContent = activeTts;
+
+  el('cfgStt').value = activeStt;
+  el('cfgLlm').value = activeLlm;
+  el('cfgTts').value = activeTts;
   el('cfgKey').placeholder = ok ? 'Configured (enter a new key to replace)' : 'gsk_...';
   if (!sys.placeholder && status.default_system_prompt) {
     sys.placeholder = status.default_system_prompt;
@@ -1041,6 +1058,9 @@ async function sendAudio(blob) {
   fd.append('audio', blob, 'speech.' + ext(blob.type || 'audio/webm'));
   fd.append('history', JSON.stringify(history));
   fd.append('system_prompt', sys.value);
+  if (sessionPrefs.stt_model) fd.append('stt_model', sessionPrefs.stt_model);
+  if (sessionPrefs.llm_model) fd.append('llm_model', sessionPrefs.llm_model);
+  if (sessionPrefs.tts_voice) fd.append('tts_voice', sessionPrefs.tts_voice);
   try {
     const res = await fetch('/api/turn', { method: 'POST', body: fd });
     const data = await parseResponse(res);
@@ -1064,6 +1084,8 @@ async function sendText(text) {
         text: clean,
         history,
         system_prompt: sys.value,
+        llm_model: sessionPrefs.llm_model,
+        tts_voice: sessionPrefs.tts_voice,
       }),
     });
     const data = await parseResponse(res);
@@ -1189,11 +1211,18 @@ errorFixKeyBtn.onclick = () => {
 errorDismissBtn.onclick = clearError;
 
 el('saveCfgBtn').onclick = async () => {
-  const payload = {
-    stt_model: el('cfgStt').value.trim(),
-    llm_model: el('cfgLlm').value.trim(),
-    tts_voice: el('cfgTts').value.trim(),
-  };
+  const sttVal = el('cfgStt').value.trim();
+  const llmVal = el('cfgLlm').value.trim();
+  const ttsVal = el('cfgTts').value.trim();
+
+  if (serverStatus.config_writable === false) {
+    sessionPrefs = { stt_model: sttVal, llm_model: llmVal, tts_voice: ttsVal };
+    applyStatus(serverStatus);
+    el('saveMsg').textContent = 'Applied to this session!';
+    return;
+  }
+
+  const payload = { stt_model: sttVal, llm_model: llmVal, tts_voice: ttsVal };
   const newKey = el('cfgKey').value.trim();
   if (newKey) payload.api_key = newKey;
   try {

@@ -1,5 +1,6 @@
 """Voice Agent Lab: speech in -> STT -> LLM -> TTS -> speech out, with per-stage latency."""
 import base64
+import contextvars
 import json
 import os
 import re
@@ -35,6 +36,18 @@ _client_key = None
 _last_dotenv: dict[str, str | None] = (
     dict(dotenv_values(ENV_PATH)) if ENV_PATH.exists() else {}
 )
+_req_llm_model: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_req_llm_model", default=None
+)
+_req_tts_voice: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_req_tts_voice", default=None
+)
+
+
+def _config_writable() -> bool:
+    if os.getenv("VERCEL"):
+        return False
+    return os.getenv("ALLOW_UI_CONFIG", "true").strip().lower() != "false"
 
 
 def _sync_dotenv() -> None:
@@ -51,6 +64,10 @@ def _sync_dotenv() -> None:
 
 
 def _setting(name: str, default: str) -> str:
+    if name == "LLM_MODEL" and _req_llm_model.get():
+        return str(_req_llm_model.get()).strip()
+    if name == "TTS_VOICE" and _req_tts_voice.get():
+        return str(_req_tts_voice.get()).strip()
     _sync_dotenv()
     return (os.getenv(name) or default).strip()
 
@@ -115,6 +132,7 @@ def _status_payload() -> dict:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     return {
         "api_key_configured": _is_valid_api_key(api_key),
+        "config_writable": _config_writable(),
         "stt_model": _setting("STT_MODEL", STT_MODEL),
         "llm_model": _setting("LLM_MODEL", LLM_MODEL),
         "tts_voice": _setting("TTS_VOICE", TTS_VOICE),
@@ -190,25 +208,33 @@ async def _complete_turn(
     system_prompt: str,
     stt_ms: int,
     t_llm_start: float,
+    llm_model: str = "",
+    tts_voice: str = "",
 ) -> dict:
     prompt = system_prompt.strip() or SYSTEM_PROMPT
+    llm_tok = _req_llm_model.set(llm_model.strip() or None)
+    tts_tok = _req_tts_voice.set(tts_voice.strip() or None)
     try:
-        reply = await run_in_threadpool(chat, past, user_text, prompt)
-    except Exception as exc:
-        raise _map_groq_error(exc, "LLM") from exc
-    if not reply:
-        raise HTTPException(502, "LLM returned an empty response.")
-    t_tts_start = time.perf_counter()
+        try:
+            reply = await run_in_threadpool(chat, past, user_text, prompt)
+        except Exception as exc:
+            raise _map_groq_error(exc, "LLM") from exc
+        if not reply:
+            raise HTTPException(502, "LLM returned an empty response.")
+        t_tts_start = time.perf_counter()
 
-    try:
-        speech = await synthesize(reply)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(502, f"Speech synthesis (TTS) failed: {exc}") from exc
-    if not speech:
-        raise HTTPException(502, "Speech synthesis returned empty audio.")
-    t_end = time.perf_counter()
+        try:
+            speech = await synthesize(reply)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(502, f"Speech synthesis (TTS) failed: {exc}") from exc
+        if not speech:
+            raise HTTPException(502, "Speech synthesis returned empty audio.")
+        t_end = time.perf_counter()
+    finally:
+        _req_llm_model.reset(llm_tok)
+        _req_tts_voice.reset(tts_tok)
 
     llm_ms = round((t_tts_start - t_llm_start) * 1000)
     tts_ms = round((t_end - t_tts_start) * 1000)
@@ -236,6 +262,8 @@ class TextTurnRequest(BaseModel):
     text: str
     history: list[dict] = []
     system_prompt: str = ""
+    llm_model: str = ""
+    tts_voice: str = ""
 
 
 @app.get("/")
@@ -251,6 +279,11 @@ def status():
 @app.post("/api/config")
 def update_config(payload: ConfigUpdate):
     global _client, _client_key, _last_dotenv
+    if not _config_writable():
+        raise HTTPException(
+            403,
+            "Server configuration is read-only in hosted mode. Set GROQ_API_KEY in Vercel Environment Variables.",
+        )
     updates: dict[str, str] = {}
     if payload.api_key is not None:
         key = payload.api_key.strip()
@@ -283,6 +316,9 @@ async def turn(
     audio: UploadFile = File(...),
     history: str = Form("[]"),
     system_prompt: str = Form(""),
+    stt_model: str = Form(""),
+    llm_model: str = Form(""),
+    tts_voice: str = Form(""),
 ):
     data = await audio.read()
     if not data:
@@ -291,7 +327,12 @@ async def turn(
 
     t0 = time.perf_counter()
     try:
-        text = await run_in_threadpool(transcribe, data, audio.filename or "speech.webm")
+        text = await run_in_threadpool(
+            transcribe,
+            data,
+            audio.filename or "speech.webm",
+            stt_model.strip() or None,
+        )
     except Exception as exc:
         raise _map_groq_error(exc, "Speech-to-text (STT)") from exc
     t1 = time.perf_counter()
@@ -299,7 +340,9 @@ async def turn(
         raise HTTPException(422, "No speech detected. Try again, closer to the mic.")
 
     stt_ms = round((t1 - t0) * 1000)
-    return await _complete_turn(past, text, system_prompt, stt_ms, t1)
+    return await _complete_turn(
+        past, text, system_prompt, stt_ms, t1, llm_model, tts_voice
+    )
 
 
 @app.post("/api/text")
@@ -308,5 +351,11 @@ async def text_turn(payload: TextTurnRequest):
     if not user_text:
         raise HTTPException(400, "Message text cannot be empty.")
     return await _complete_turn(
-        payload.history, user_text, payload.system_prompt, 0, time.perf_counter()
+        payload.history,
+        user_text,
+        payload.system_prompt,
+        0,
+        time.perf_counter(),
+        payload.llm_model,
+        payload.tts_voice,
     )
