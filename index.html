@@ -1,0 +1,1256 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Agent Lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236366f1' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 3v18M7 8v8M17 6v12'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #0b0f17;
+  --surface: #121826;
+  --surface-2: #182133;
+  --border: #243047;
+  --ink: #eef2ff;
+  --mute: #94a3b8;
+  --accent: #6366f1;
+  --accent-ink: #ffffff;
+  --stt: #38bdf8;
+  --llm: #f59e0b;
+  --tts: #10b981;
+  --rec: #f43f5e;
+  --warn-bg: rgba(245, 158, 11, 0.12);
+  --warn-border: rgba(245, 158, 11, 0.35);
+  --err-bg: rgba(244, 63, 94, 0.12);
+  --err-border: rgba(244, 63, 94, 0.35);
+  --ok-bg: rgba(16, 185, 129, 0.12);
+  --ok-border: rgba(16, 185, 129, 0.35);
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html[data-theme="light"] {
+  --bg: #f3f6fb;
+  --surface: #ffffff;
+  --surface-2: #eef2f8;
+  --border: #d8e0ec;
+  --ink: #0f172a;
+  --mute: #64748b;
+  --accent: #4f46e5;
+  --accent-ink: #ffffff;
+  --stt: #0284c7;
+  --llm: #d97706;
+  --tts: #059669;
+  --rec: #e11d48;
+  --warn-bg: rgba(217, 119, 6, 0.09);
+  --warn-border: rgba(217, 119, 6, 0.35);
+  --err-bg: rgba(225, 29, 72, 0.08);
+  --err-border: rgba(225, 29, 72, 0.3);
+  --ok-bg: rgba(5, 150, 105, 0.09);
+  --ok-border: rgba(5, 150, 105, 0.3);
+  --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+
+body {
+  background:
+    radial-gradient(900px 420px at 50% -120px, rgba(99, 102, 241, 0.14), transparent 70%),
+    var(--bg);
+  color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+
+.app {
+  width: 100%;
+  max-width: 920px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 16px 18px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Header */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--accent), var(--stt));
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.brand h1 {
+  font-size: 1.08rem;
+  line-height: 1.2;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.brand p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--mute);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pill, .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 500 0.82rem/1 inherit;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+
+.pill:hover, .btn:hover { border-color: var(--accent); }
+.pill:active, .btn:active { transform: translateY(1px); }
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn-primary:hover { filter: brightness(1.08); }
+
+.btn-square {
+  border-radius: 10px;
+  height: 38px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--llm);
+}
+
+.pill.ok { background: var(--ok-bg); border-color: var(--ok-border); }
+.pill.ok .status-dot { background: var(--tts); }
+.pill.warn { background: var(--warn-bg); border-color: var(--warn-border); }
+.pill.warn .status-dot { background: var(--llm); }
+
+/* Setup Banner */
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+}
+
+.banner.hidden, .hidden { display: none !important; }
+
+.banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+  flex: 1;
+}
+
+.banner-copy strong { font-size: 0.9rem; }
+.banner-copy span { font-size: 0.82rem; color: var(--mute); }
+
+.banner-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  max-width: 420px;
+}
+
+.input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.input:focus, textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Settings Drawer */
+.settings {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+textarea.input {
+  height: auto;
+  min-height: 74px;
+  padding: 10px 12px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--mute);
+  font: 500 0.76rem/1.3 inherit;
+  cursor: pointer;
+}
+
+.chip:hover { color: var(--ink); border-color: var(--accent); }
+
+.settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--mute);
+  cursor: pointer;
+}
+
+/* Telemetry Summary Bar */
+.telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--mute);
+}
+
+.model-tags, .avg-tags {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+/* Conversation Area */
+.chat-wrap {
+  flex: 1;
+  min-height: 220px;
+  padding: 6px 2px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.empty-card {
+  margin: auto;
+  max-width: 620px;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 26px 24px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.empty-card h2 {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+}
+
+.empty-card p {
+  margin: 0 0 18px;
+  color: var(--mute);
+  font-size: 0.92rem;
+}
+
+.pipeline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.stage-pill {
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font: 500 0.78rem/1.2 var(--mono);
+}
+
+.stage-arrow { color: var(--mute); font-size: 0.85rem; }
+
+.starters {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.msg {
+  max-width: min(82%, 680px);
+  padding: 13px 16px;
+  border-radius: 14px;
+  animation: pop 0.16s ease-out;
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.msg.user {
+  align-self: flex-end;
+  background: linear-gradient(135deg, var(--accent), #4338ca);
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+
+.msg.agent {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+  width: min(88%, 680px);
+}
+
+.msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.78;
+}
+
+.msg-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+.lat-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-2);
+  gap: 1px;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font: 0.77rem/1.3 var(--mono);
+  color: var(--mute);
+}
+
+.legend b { color: var(--ink); font-weight: 600; }
+
+.play-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 500 0.78rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.play-btn:hover { border-color: var(--stt); color: var(--stt); }
+.play-btn.playing { border-color: var(--tts); color: var(--tts); }
+
+/* Error Alert */
+.error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: var(--err-bg);
+  border: 1px solid var(--err-border);
+  color: var(--ink);
+  font-size: 0.86rem;
+}
+
+.error-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Bottom Dock */
+.dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  padding: 12px 14px 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.meter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.meter-bars {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  flex: 1;
+}
+
+.meter-bars span {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--rec);
+  transition: height 0.06s linear;
+}
+
+.rec-timer {
+  font: 600 0.84rem/1 var(--mono);
+  color: var(--rec);
+}
+
+.controls-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.text-form {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 118px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(135deg, var(--accent), #4338ca);
+  color: #fff;
+  font: 600 0.92rem/1 inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.1s, box-shadow 0.2s, opacity 0.15s;
+}
+
+.mic-btn:hover { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.22); }
+.mic-btn:active { transform: scale(0.98); }
+
+.mic-btn.rec {
+  background: var(--rec);
+  animation: pulse 1.2s infinite;
+}
+
+.mic-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+  animation: none;
+}
+
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55); }
+  100% { box-shadow: 0 0 0 14px rgba(244, 63, 94, 0); }
+}
+
+.dock-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--mute);
+  min-height: 1.2em;
+}
+
+@media (max-width: 600px) {
+  .app { padding: 10px 10px 0; }
+  .settings-grid { grid-template-columns: 1fr; }
+  .msg { max-width: 94%; }
+  .msg.agent { width: 94%; }
+  .controls-row { flex-direction: column-reverse; align-items: stretch; }
+  .mic-btn { width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M12 3v18M7 8v8M17 6v12M2 11v2M22 10v4"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Voice Agent Lab</h1>
+        <p>Speech-to-text, LLM reasoning, and neural voice synthesis telemetry</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="keyPill" class="pill warn" type="button" title="Configure Groq API key">
+        <span class="status-dot"></span>
+        <span id="keyPillText">Checking key...</span>
+      </button>
+      <button id="settingsBtn" class="btn" type="button" aria-expanded="false">Settings</button>
+      <button id="clearBtn" class="btn" type="button">Clear</button>
+      <button id="themeBtn" class="btn" type="button" aria-label="Toggle light or dark theme">Light</button>
+    </div>
+  </header>
+
+  <section id="setupBanner" class="banner hidden" aria-live="polite">
+    <div class="banner-copy">
+      <strong>Groq API key required for voice &amp; chat</strong>
+      <span>Paste your <code>GROQ_API_KEY</code> below (saved locally to <code>.env</code>) or edit <code>.env</code> directly.</span>
+    </div>
+    <form id="bannerKeyForm" class="banner-form">
+      <input id="bannerKeyInput" class="input" type="password" placeholder="gsk_..." autocomplete="off" required>
+      <button class="btn btn-primary btn-square" type="submit">Save Key</button>
+    </form>
+  </section>
+
+  <section id="settingsPanel" class="settings hidden">
+    <div class="settings-grid">
+      <div class="field">
+        <label for="cfgKey">Groq API Key</label>
+        <input id="cfgKey" class="input" type="password" placeholder="gsk_... (leave blank to keep current)" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="cfgStt">STT Model (Groq)</label>
+        <input id="cfgStt" class="input" list="sttList" placeholder="whisper-large-v3-turbo">
+        <datalist id="sttList">
+          <option value="whisper-large-v3-turbo">
+          <option value="whisper-large-v3">
+        </datalist>
+      </div>
+      <div class="field">
+        <label for="cfgLlm">LLM Model (Groq)</label>
+        <input id="cfgLlm" class="input" list="llmList" placeholder="qwen/qwen3.8-27b">
+        <datalist id="llmList">
+          <option value="qwen/qwen3.8-27b">
+          <option value="openai/gpt-oss-20b">
+          <option value="openai/gpt-oss-120b">
+          <option value="allam-2-7b">
+        </datalist>
+      </div>
+      <div class="field">
+        <label for="cfgTts">TTS Voice (edge-tts)</label>
+        <input id="cfgTts" class="input" list="ttsList" placeholder="en-US-AriaNeural">
+        <datalist id="ttsList">
+          <option value="en-US-AriaNeural">
+          <option value="en-US-GuyNeural">
+          <option value="en-US-JennyNeural">
+          <option value="en-GB-SoniaNeural">
+          <option value="en-IN-NeerjaNeural">
+          <option value="en-AU-NatashaNeural">
+        </datalist>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="sys">Agent System Instructions</label>
+      <textarea id="sys" class="input" placeholder="Leave empty to use the default concise spoken-style prompt."></textarea>
+      <div class="presets">
+        <span style="font-size:0.76rem;color:var(--mute);">Presets:</span>
+        <button class="chip" type="button" data-prompt="">Default Concise</button>
+        <button class="chip" type="button" data-prompt="You are a warm, upbeat voice coach. Give concise, encouraging answers in 1 to 3 spoken sentences.">Friendly Coach</button>
+        <button class="chip" type="button" data-prompt="You are a concise software engineer. Explain technical concepts clearly in 2 short spoken sentences with no code syntax or markdown.">Tech Brief</button>
+        <button class="chip" type="button" data-prompt="You are a Socratic tutor. Respond in 1 to 2 short spoken sentences and end with one thought-provoking question.">Socratic Tutor</button>
+      </div>
+    </div>
+
+    <div class="settings-foot">
+      <label class="toggle">
+        <input id="autoplayToggle" type="checkbox" checked>
+        Auto-play agent voice replies
+      </label>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span id="saveMsg" style="font-size:0.82rem;color:var(--tts);"></span>
+        <button id="saveCfgBtn" class="btn btn-primary btn-square" type="button">Save Settings</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="telemetry">
+    <div class="model-tags">
+      <span class="tag"><span class="dot" style="background:var(--stt)"></span>STT <span id="lblStt">whisper-large-v3-turbo</span></span>
+      <span class="tag"><span class="dot" style="background:var(--llm)"></span>LLM <span id="lblLlm">qwen/qwen3.8-27b</span></span>
+      <span class="tag"><span class="dot" style="background:var(--tts)"></span>TTS <span id="lblTts">en-US-AriaNeural</span></span>
+    </div>
+    <div id="avgTags" class="avg-tags">0 turns</div>
+  </div>
+
+  <main id="log" class="chat-wrap">
+    <div id="empty" class="empty-card">
+      <h2>Ready to test your voice loop</h2>
+      <p>Tap <strong>Talk</strong> to speak (or type a message below) and inspect per-stage latency for every turn.</p>
+      <div class="pipeline">
+        <span class="stage-pill">Mic / Text</span>
+        <span class="stage-arrow">-&gt;</span>
+        <span class="stage-pill" style="border-color:var(--stt)">Groq Whisper</span>
+        <span class="stage-arrow">-&gt;</span>
+        <span class="stage-pill" style="border-color:var(--llm)">Groq Llama</span>
+        <span class="stage-arrow">-&gt;</span>
+        <span class="stage-pill" style="border-color:var(--tts)">Edge TTS</span>
+      </div>
+      <div class="starters">
+        <button class="chip starter" type="button">Give me a 2-sentence pep talk.</button>
+        <button class="chip starter" type="button">Why does voice latency feel slow?</button>
+        <button class="chip starter" type="button">Tell me one surprising science fact.</button>
+      </div>
+    </div>
+  </main>
+
+  <div id="errorBar" class="error-bar hidden" role="alert">
+    <span id="errorText"></span>
+    <div class="error-bar-actions">
+      <button id="errorFixKeyBtn" class="btn hidden" type="button">Add API Key</button>
+      <button id="errorDismissBtn" class="btn" type="button">Dismiss</button>
+    </div>
+  </div>
+
+  <footer class="dock">
+    <div id="meterRow" class="meter-row hidden">
+      <span class="dot" style="background:var(--rec)"></span>
+      <div id="meterBars" class="meter-bars" aria-hidden="true"></div>
+      <span id="recTimer" class="rec-timer">00:00</span>
+    </div>
+
+    <div class="controls-row">
+      <form id="textForm" class="text-form">
+        <input id="textInput" class="input" type="text" placeholder="Type a message to test LLM + TTS, or use Talk..." autocomplete="off">
+        <button id="sendTextBtn" class="btn btn-square" type="submit">Send</button>
+      </form>
+      <button id="mic" class="mic-btn" type="button" aria-pressed="false">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2" width="6" height="12" rx="3"/>
+          <path d="M5 10a7 7 0 0 0 14 0"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+        </svg>
+        <span id="micLabel">Talk</span>
+      </button>
+    </div>
+
+    <div class="dock-status">
+      <span id="status" role="status">Ready. Press Space or click Talk to record.</span>
+      <span>10-message sliding context</span>
+    </div>
+  </footer>
+</div>
+
+<script>
+const el = id => document.getElementById(id);
+const log = el('log'), mic = el('mic'), micLabel = el('micLabel'), statusEl = el('status');
+const sys = el('sys'), textInput = el('textInput'), sendTextBtn = el('sendTextBtn');
+const errorBar = el('errorBar'), errorText = el('errorText'), errorFixKeyBtn = el('errorFixKeyBtn');
+const setupBanner = el('setupBanner'), settingsPanel = el('settingsPanel'), settingsBtn = el('settingsBtn');
+const meterRow = el('meterRow'), meterBars = el('meterBars'), recTimer = el('recTimer');
+const keyPill = el('keyPill'), keyPillText = el('keyPillText'), avgTags = el('avgTags');
+
+let rec = null, chunks = [], history = [], turns = [];
+let recStream = null, audioCtx = null, meterRaf = null, timerId = null, recStartedAt = 0;
+let currentAudio = null, currentPlayBtn = null;
+let emptyTemplate = el('empty').cloneNode(true);
+
+for (let i = 0; i < 24; i++) {
+  meterBars.appendChild(document.createElement('span'));
+}
+
+const ext = t => t.includes('mp4') ? 'mp4' : t.includes('ogg') ? 'ogg' : 'webm';
+
+function showError(message, statusCode = 0) {
+  errorText.textContent = message;
+  errorFixKeyBtn.classList.toggle('hidden', statusCode !== 401);
+  errorBar.classList.remove('hidden');
+}
+
+function clearError() {
+  errorBar.classList.add('hidden');
+  errorText.textContent = '';
+}
+
+function setState(state, statusMsg = '') {
+  const isRec = state === 'rec';
+  const isBusy = state === 'busy';
+  mic.classList.toggle('rec', isRec);
+  mic.setAttribute('aria-pressed', String(isRec));
+  mic.disabled = isBusy;
+  textInput.disabled = isBusy;
+  sendTextBtn.disabled = isBusy;
+  micLabel.textContent = isRec ? 'Stop' : isBusy ? 'Working...' : 'Talk';
+  statusEl.textContent = statusMsg || (
+    isRec ? 'Listening... click Stop or press Space to send.'
+    : isBusy ? 'Running STT -> LLM -> TTS pipeline...'
+    : 'Ready. Press Space or click Talk to record.'
+  );
+}
+
+async function parseResponse(res) {
+  const raw = await res.text();
+  let data = null;
+  if (raw) {
+    try { data = JSON.parse(raw); } catch { data = null; }
+  }
+  if (!res.ok) {
+    const detail = (data && data.detail) || raw || `Request failed with HTTP ${res.status}.`;
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
+  }
+  if (!data || typeof data !== 'object') {
+    throw new Error('Server returned an unexpected non-JSON response.');
+  }
+  return data;
+}
+
+function applyStatus(status) {
+  const ok = Boolean(status.api_key_configured);
+  keyPill.className = 'pill ' + (ok ? 'ok' : 'warn');
+  keyPillText.textContent = ok ? 'API Key Ready' : 'API Key Missing';
+  setupBanner.classList.toggle('hidden', ok);
+
+  el('lblStt').textContent = status.stt_model;
+  el('lblLlm').textContent = status.llm_model;
+  el('lblTts').textContent = status.tts_voice;
+
+  el('cfgStt').value = status.stt_model;
+  el('cfgLlm').value = status.llm_model;
+  el('cfgTts').value = status.tts_voice;
+  el('cfgKey').placeholder = ok ? 'Configured (enter a new key to replace)' : 'gsk_...';
+  if (!sys.placeholder && status.default_system_prompt) {
+    sys.placeholder = status.default_system_prompt;
+  }
+}
+
+async function loadStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await parseResponse(res);
+    applyStatus(data);
+  } catch (err) {
+    showError(err.message, err.status || 0);
+  }
+}
+
+async function saveConfig(payload) {
+  const res = await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseResponse(res);
+  applyStatus(data);
+  clearError();
+  return data;
+}
+
+function stopCurrentAudio() {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+  if (currentPlayBtn) {
+    currentPlayBtn.classList.remove('playing');
+    currentPlayBtn.textContent = 'Play audio';
+    currentPlayBtn = null;
+  }
+}
+
+function playReplyAudio(b64, btn) {
+  if (!b64) return;
+  if (currentPlayBtn === btn && currentAudio && !currentAudio.paused) {
+    stopCurrentAudio();
+    return;
+  }
+  stopCurrentAudio();
+  const audio = new Audio('data:audio/mpeg;base64,' + b64);
+  currentAudio = audio;
+  currentPlayBtn = btn;
+  if (btn) {
+    btn.classList.add('playing');
+    btn.textContent = 'Stop audio';
+  }
+  const reset = () => {
+    if (currentAudio === audio) {
+      currentAudio = null;
+      if (currentPlayBtn) {
+        currentPlayBtn.classList.remove('playing');
+        currentPlayBtn.textContent = 'Play audio';
+        currentPlayBtn = null;
+      }
+    }
+  };
+  audio.addEventListener('ended', reset);
+  audio.addEventListener('error', reset);
+  audio.play().catch(() => reset());
+}
+
+function addMessage(role, text, modeLabel) {
+  el('empty')?.remove();
+  const card = document.createElement('div');
+  card.className = 'msg ' + role;
+
+  const meta = document.createElement('div');
+  meta.className = 'msg-meta';
+  meta.textContent = role === 'user' ? `You • ${modeLabel}` : 'Voice Agent';
+
+  const body = document.createElement('div');
+  body.className = 'msg-text';
+  body.textContent = text;
+
+  card.append(meta, body);
+  log.append(card);
+  card.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  return card;
+}
+
+function buildLatency(l, b64) {
+  const wrap = document.createElement('div');
+  wrap.className = 'lat-wrap';
+
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+
+  const total = l.total > 0 ? l.total : (l.stt + l.llm + l.tts) || 1;
+  [['STT', l.stt, '--stt'], ['LLM', l.llm, '--llm'], ['TTS', l.tts, '--tts']].forEach(([name, ms, colorVar]) => {
+    const seg = document.createElement('i');
+    seg.style.width = `${(ms / total) * 100}%`;
+    seg.style.background = `var(${colorVar})`;
+    seg.title = `${name}: ${ms} ms`;
+    bar.append(seg);
+
+    const item = document.createElement('span');
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = `var(${colorVar})`;
+    dot.style.marginRight = '5px';
+    const val = document.createElement('b');
+    val.textContent = `${ms} ms`;
+    item.append(dot, `${name} `, val);
+    legend.append(item);
+  });
+
+  const tot = document.createElement('span');
+  const totVal = document.createElement('b');
+  totVal.textContent = `${l.total} ms`;
+  tot.append('Total ', totVal);
+  legend.append(tot);
+
+  const playBtn = document.createElement('button');
+  playBtn.className = 'play-btn';
+  playBtn.type = 'button';
+  playBtn.textContent = 'Play audio';
+  playBtn.onclick = () => playReplyAudio(b64, playBtn);
+  legend.append(playBtn);
+
+  wrap.append(bar, legend);
+  return { wrap, playBtn };
+}
+
+function updateTelemetry() {
+  if (!turns.length) {
+    avgTags.textContent = '0 turns';
+    return;
+  }
+  const avg = key => Math.round(turns.reduce((sum, t) => sum + t[key], 0) / turns.length);
+  avgTags.textContent = `${turns.length} turn${turns.length === 1 ? '' : 's'} | Avg STT ${avg('stt')} ms | LLM ${avg('llm')} ms | TTS ${avg('tts')} ms | Total ${avg('total')} ms`;
+}
+
+function handleTurnSuccess(data, modeLabel) {
+  clearError();
+  addMessage('user', data.transcript, modeLabel);
+  const agentCard = addMessage('agent', data.reply, modeLabel);
+  const { wrap, playBtn } = buildLatency(data.latency_ms, data.audio_b64);
+  agentCard.append(wrap);
+
+  history.push(
+    { role: 'user', content: data.transcript },
+    { role: 'assistant', content: data.reply }
+  );
+  turns.push(data.latency_ms);
+  updateTelemetry();
+
+  if (el('autoplayToggle').checked) {
+    playReplyAudio(data.audio_b64, playBtn);
+  }
+}
+
+async function sendAudio(blob) {
+  if (!blob || blob.size === 0) {
+    showError('No audio was captured. Check your microphone and try again.');
+    setState('idle');
+    return;
+  }
+  setState('busy');
+  const fd = new FormData();
+  fd.append('audio', blob, 'speech.' + ext(blob.type || 'audio/webm'));
+  fd.append('history', JSON.stringify(history));
+  fd.append('system_prompt', sys.value);
+  try {
+    const res = await fetch('/api/turn', { method: 'POST', body: fd });
+    const data = await parseResponse(res);
+    handleTurnSuccess(data, 'Voice');
+    setState('idle');
+  } catch (err) {
+    showError(err.message, err.status || 0);
+    setState('idle', 'Last turn failed. See error details above.');
+  }
+}
+
+async function sendText(text) {
+  const clean = text.trim();
+  if (!clean) return;
+  setState('busy', 'Generating LLM reply and voice...');
+  try {
+    const res = await fetch('/api/text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: clean,
+        history,
+        system_prompt: sys.value,
+      }),
+    });
+    const data = await parseResponse(res);
+    textInput.value = '';
+    handleTurnSuccess(data, 'Typed');
+    setState('idle');
+  } catch (err) {
+    showError(err.message, err.status || 0);
+    setState('idle', 'Last turn failed. See error details above.');
+  }
+}
+
+function startMeter(stream) {
+  meterRow.classList.remove('hidden');
+  recStartedAt = Date.now();
+  recTimer.textContent = '00:00';
+  timerId = setInterval(() => {
+    const sec = Math.floor((Date.now() - recStartedAt) / 1000);
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    recTimer.textContent = `${m}:${s}`;
+  }, 250);
+
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    audioCtx = new Ctx();
+    const src = audioCtx.createMediaStreamSource(stream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 64;
+    src.connect(analyser);
+    const bins = new Uint8Array(analyser.frequencyBinCount);
+    const bars = Array.from(meterBars.children);
+    const tick = () => {
+      analyser.getByteFrequencyData(bins);
+      bars.forEach((b, idx) => {
+        const val = bins[idx % bins.length] || 0;
+        b.style.height = `${Math.max(4, Math.round((val / 255) * 22))}px`;
+      });
+      meterRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch { /* meter optional */ }
+}
+
+function stopMeter() {
+  meterRow.classList.add('hidden');
+  if (timerId) { clearInterval(timerId); timerId = null; }
+  if (meterRaf) { cancelAnimationFrame(meterRaf); meterRaf = null; }
+  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+  if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+}
+
+async function toggleRecording() {
+  if (rec && rec.state === 'recording') {
+    rec.stop();
+    return;
+  }
+  clearError();
+  stopCurrentAudio();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showError('Microphone recording is unavailable in this browser context. Open on http://127.0.0.1:8000 or http://localhost:8000 in Chrome or Edge.');
+    return;
+  }
+  try {
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    rec = new MediaRecorder(recStream);
+    chunks = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    rec.onstop = () => {
+      const mime = rec.mimeType || 'audio/webm';
+      stopMeter();
+      sendAudio(new Blob(chunks, { type: mime }));
+    };
+    rec.start();
+    startMeter(recStream);
+    setState('rec');
+  } catch (err) {
+    stopMeter();
+    showError('Microphone access was blocked or unavailable. Allow microphone access in your browser settings, or type a message below.');
+    setState('idle');
+  }
+}
+
+mic.onclick = toggleRecording;
+
+el('textForm').onsubmit = e => {
+  e.preventDefault();
+  sendText(textInput.value);
+};
+
+el('bannerKeyForm').onsubmit = async e => {
+  e.preventDefault();
+  const key = el('bannerKeyInput').value.trim();
+  if (!key) return;
+  try {
+    await saveConfig({ api_key: key });
+    el('bannerKeyInput').value = '';
+    setState('idle', 'Groq API key saved. Ready to talk!');
+  } catch (err) {
+    showError(err.message, err.status || 0);
+  }
+};
+
+function toggleSettings(forceOpen = null) {
+  const willOpen = forceOpen !== null ? forceOpen : settingsPanel.classList.contains('hidden');
+  settingsPanel.classList.toggle('hidden', !willOpen);
+  settingsBtn.setAttribute('aria-expanded', String(willOpen));
+  if (willOpen) el('saveMsg').textContent = '';
+}
+
+settingsBtn.onclick = () => toggleSettings();
+keyPill.onclick = () => {
+  toggleSettings(true);
+  el('cfgKey').focus();
+};
+
+errorFixKeyBtn.onclick = () => {
+  toggleSettings(true);
+  el('cfgKey').focus();
+};
+
+errorDismissBtn.onclick = clearError;
+
+el('saveCfgBtn').onclick = async () => {
+  const payload = {
+    stt_model: el('cfgStt').value.trim(),
+    llm_model: el('cfgLlm').value.trim(),
+    tts_voice: el('cfgTts').value.trim(),
+  };
+  const newKey = el('cfgKey').value.trim();
+  if (newKey) payload.api_key = newKey;
+  try {
+    await saveConfig(payload);
+    el('cfgKey').value = '';
+    el('saveMsg').textContent = 'Saved!';
+  } catch (err) {
+    showError(err.message, err.status || 0);
+  }
+};
+
+document.querySelectorAll('[data-prompt]').forEach(btn => {
+  btn.onclick = () => { sys.value = btn.dataset.prompt; };
+});
+
+function wireStarters(root) {
+  root.querySelectorAll('.starter').forEach(btn => {
+    btn.onclick = () => sendText(btn.textContent);
+  });
+}
+wireStarters(log);
+
+el('clearBtn').onclick = () => {
+  stopCurrentAudio();
+  history = [];
+  turns = [];
+  updateTelemetry();
+  clearError();
+  log.innerHTML = '';
+  const freshEmpty = emptyTemplate.cloneNode(true);
+  wireStarters(freshEmpty);
+  log.append(freshEmpty);
+};
+
+const themeBtn = el('themeBtn');
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  themeBtn.textContent = theme === 'dark' ? 'Light' : 'Dark';
+  try { localStorage.setItem('val-theme', theme); } catch {}
+}
+themeBtn.onclick = () => {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  setTheme(cur === 'dark' ? 'light' : 'dark');
+};
+try {
+  const savedTheme = localStorage.getItem('val-theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
+} catch {}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement?.tagName)) {
+    e.preventDefault();
+    if (!mic.disabled) toggleRecording();
+  }
+});
+
+loadStatus();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+groq
+edge-tts
+python-dotenv
+jiwer
+pytest
+httpx
