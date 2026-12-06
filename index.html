@@ -806,6 +806,8 @@ let currentAudio = null, currentPlayBtn = null;
 let emptyTemplate = el('empty').cloneNode(true);
 let serverStatus = { api_key_configured: false, config_writable: true };
 let sessionPrefs = { stt_model: '', llm_model: '', tts_voice: '' };
+let localApiKey = '';
+try { localApiKey = (localStorage.getItem('val-groq-key') || '').trim(); } catch {}
 
 for (let i = 0; i < 24; i++) {
   meterBars.appendChild(document.createElement('span'));
@@ -815,10 +817,7 @@ const ext = t => t.includes('mp4') ? 'mp4' : t.includes('ogg') ? 'ogg' : 'webm';
 
 function showError(message, statusCode = 0) {
   errorText.textContent = message;
-  errorFixKeyBtn.classList.toggle(
-    'hidden',
-    !(statusCode === 401 && serverStatus.config_writable !== false)
-  );
+  errorFixKeyBtn.classList.toggle('hidden', statusCode !== 401);
   errorBar.classList.remove('hidden');
 }
 
@@ -863,17 +862,21 @@ async function parseResponse(res) {
 
 function applyStatus(status) {
   serverStatus = status;
-  const ok = Boolean(status.api_key_configured);
+  const serverOk = Boolean(status.api_key_configured);
+  const browserOk = Boolean(localApiKey);
+  const ok = serverOk || browserOk;
   const writable = status.config_writable !== false;
 
   keyPill.className = 'pill ' + (ok ? 'ok' : 'warn');
-  keyPillText.textContent = ok ? 'API Key Ready' : 'API Key Missing';
+  keyPillText.textContent = serverOk
+    ? 'API Key Ready'
+    : browserOk ? 'API Key Ready (Browser)' : 'API Key Missing';
   setupBanner.classList.toggle('hidden', ok);
-  el('bannerKeyForm').classList.toggle('hidden', !writable);
-  el('cfgKeyField').classList.toggle('hidden', !writable);
+  el('bannerKeyForm').classList.remove('hidden');
+  el('cfgKeyField').classList.remove('hidden');
   el('bannerHint').textContent = writable
     ? 'Paste your GROQ_API_KEY below (saved locally to .env) or edit .env directly.'
-    : 'Add GROQ_API_KEY in Vercel Project Settings -> Environment Variables and redeploy.';
+    : 'Paste your GROQ_API_KEY below (saved in your browser) or set GROQ_API_KEY in Vercel Environment Variables.';
 
   const activeStt = sessionPrefs.stt_model || status.stt_model;
   const activeLlm = sessionPrefs.llm_model || status.llm_model;
@@ -1062,7 +1065,8 @@ async function sendAudio(blob) {
   if (sessionPrefs.llm_model) fd.append('llm_model', sessionPrefs.llm_model);
   if (sessionPrefs.tts_voice) fd.append('tts_voice', sessionPrefs.tts_voice);
   try {
-    const res = await fetch('/api/turn', { method: 'POST', body: fd });
+    const headers = localApiKey ? { 'X-Groq-Api-Key': localApiKey } : {};
+    const res = await fetch('/api/turn', { method: 'POST', headers, body: fd });
     const data = await parseResponse(res);
     handleTurnSuccess(data, 'Voice');
     setState('idle');
@@ -1077,9 +1081,11 @@ async function sendText(text) {
   if (!clean) return;
   setState('busy', 'Generating LLM reply and voice...');
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (localApiKey) headers['X-Groq-Api-Key'] = localApiKey;
     const res = await fetch('/api/text', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         text: clean,
         history,
@@ -1177,10 +1183,23 @@ el('textForm').onsubmit = e => {
   sendText(textInput.value);
 };
 
+function saveBrowserKey(key) {
+  localApiKey = key.trim();
+  try { localStorage.setItem('val-groq-key', localApiKey); } catch {}
+  applyStatus(serverStatus);
+  clearError();
+}
+
 el('bannerKeyForm').onsubmit = async e => {
   e.preventDefault();
   const key = el('bannerKeyInput').value.trim();
   if (!key) return;
+  if (serverStatus.config_writable === false) {
+    saveBrowserKey(key);
+    el('bannerKeyInput').value = '';
+    setState('idle', 'Groq API key saved in browser. Ready to talk!');
+    return;
+  }
   try {
     await saveConfig({ api_key: key });
     el('bannerKeyInput').value = '';
@@ -1217,8 +1236,14 @@ el('saveCfgBtn').onclick = async () => {
 
   if (serverStatus.config_writable === false) {
     sessionPrefs = { stt_model: sttVal, llm_model: llmVal, tts_voice: ttsVal };
-    applyStatus(serverStatus);
-    el('saveMsg').textContent = 'Applied to this session!';
+    const newKey = el('cfgKey').value.trim();
+    if (newKey) {
+      saveBrowserKey(newKey);
+      el('cfgKey').value = '';
+    } else {
+      applyStatus(serverStatus);
+    }
+    el('saveMsg').textContent = 'Applied to this browser session!';
     return;
   }
 

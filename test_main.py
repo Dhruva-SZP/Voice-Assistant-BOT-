@@ -125,3 +125,42 @@ def test_vercel_readonly_config_is_blocked(monkeypatch):
     res = client.post("/api/config", json={"api_key": "gsk_should_block"})
     assert res.status_code == 403
     assert "read-only" in res.json()["detail"].lower()
+
+
+def test_per_request_api_key_header_overrides_missing_env(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", main.PLACEHOLDER_API_KEY)
+    seen = {}
+
+    class FakeGroq:
+        def __init__(self, api_key):
+            seen["api_key"] = api_key
+
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**_kwargs):
+                    class Msg:
+                        content = "Hi from header key"
+
+                    class Choice:
+                        message = Msg()
+
+                    class Resp:
+                        choices = [Choice()]
+
+                    return Resp()
+
+    async def fake_tts(_text):
+        return b"fake-mp3"
+
+    monkeypatch.setattr(main, "Groq", FakeGroq)
+    monkeypatch.setattr(main, "synthesize", fake_tts)
+
+    r = client.post(
+        "/api/text",
+        json={"text": "hello"},
+        headers={"X-Groq-Api-Key": "gsk_header_key_456"},
+    )
+    assert r.status_code == 200
+    assert seen["api_key"] == "gsk_header_key_456"
+    assert r.json()["reply"] == "Hi from header key"

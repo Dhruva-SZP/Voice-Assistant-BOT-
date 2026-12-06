@@ -10,7 +10,7 @@ from pathlib import Path
 import edge_tts
 import groq
 from dotenv import dotenv_values, load_dotenv, set_key
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from groq import Groq
@@ -41,6 +41,9 @@ _req_llm_model: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 _req_tts_voice: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "_req_tts_voice", default=None
+)
+_req_api_key: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_req_api_key", default=None
 )
 
 
@@ -151,6 +154,9 @@ async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSON
 
 def client() -> Groq:
     global _client, _client_key
+    req_key = (_req_api_key.get() or "").strip()
+    if _is_valid_api_key(req_key):
+        return Groq(api_key=req_key)
     _sync_dotenv()
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not _is_valid_api_key(api_key):
@@ -319,43 +325,55 @@ async def turn(
     stt_model: str = Form(""),
     llm_model: str = Form(""),
     tts_voice: str = Form(""),
+    x_groq_api_key: str = Header(default=""),
 ):
     data = await audio.read()
     if not data:
         raise HTTPException(400, "The audio upload was empty.")
     past = _parse_history(history)
 
-    t0 = time.perf_counter()
+    key_tok = _req_api_key.set(x_groq_api_key.strip() or None)
     try:
-        text = await run_in_threadpool(
-            transcribe,
-            data,
-            audio.filename or "speech.webm",
-            stt_model.strip() or None,
-        )
-    except Exception as exc:
-        raise _map_groq_error(exc, "Speech-to-text (STT)") from exc
-    t1 = time.perf_counter()
-    if not text:  # Whisper can return nothing (or hallucinate) on silence
-        raise HTTPException(422, "No speech detected. Try again, closer to the mic.")
+        t0 = time.perf_counter()
+        try:
+            text = await run_in_threadpool(
+                transcribe,
+                data,
+                audio.filename or "speech.webm",
+                stt_model.strip() or None,
+            )
+        except Exception as exc:
+            raise _map_groq_error(exc, "Speech-to-text (STT)") from exc
+        t1 = time.perf_counter()
+        if not text:  # Whisper can return nothing (or hallucinate) on silence
+            raise HTTPException(422, "No speech detected. Try again, closer to the mic.")
 
-    stt_ms = round((t1 - t0) * 1000)
-    return await _complete_turn(
-        past, text, system_prompt, stt_ms, t1, llm_model, tts_voice
-    )
+        stt_ms = round((t1 - t0) * 1000)
+        return await _complete_turn(
+            past, text, system_prompt, stt_ms, t1, llm_model, tts_voice
+        )
+    finally:
+        _req_api_key.reset(key_tok)
 
 
 @app.post("/api/text")
-async def text_turn(payload: TextTurnRequest):
+async def text_turn(
+    payload: TextTurnRequest,
+    x_groq_api_key: str = Header(default=""),
+):
     user_text = payload.text.strip()
     if not user_text:
         raise HTTPException(400, "Message text cannot be empty.")
-    return await _complete_turn(
-        payload.history,
-        user_text,
-        payload.system_prompt,
-        0,
-        time.perf_counter(),
-        payload.llm_model,
-        payload.tts_voice,
-    )
+    key_tok = _req_api_key.set(x_groq_api_key.strip() or None)
+    try:
+        return await _complete_turn(
+            payload.history,
+            user_text,
+            payload.system_prompt,
+            0,
+            time.perf_counter(),
+            payload.llm_model,
+            payload.tts_voice,
+        )
+    finally:
+        _req_api_key.reset(key_tok)
